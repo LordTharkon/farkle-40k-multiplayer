@@ -17,10 +17,7 @@ socket.on('gameStateUpdate', (serverState) => {
     // Update the game log
     dom.gameLog.innerHTML = ''; // Clear the old log
     serverState.log.forEach(entry => {
-        // We'll create a simplified log entry for now
-        const li = document.createElement('li');
-        li.textContent = entry;
-        dom.gameLog.prepend(li);
+            addToLog(entry);
     });
 
     // Now that all local variables are synced, redraw the entire UI
@@ -290,125 +287,18 @@ function initializeGame() {
     }
 
     function handleRoll() {
-        isPlayerTurn = players[currentPlayerIndex].id === 0;
-        if (!isPlayerTurn) { 
-             updateAllUI();
-             return;
-        }
-
-        const diceToRollCount = dice.filter(d => !d.isLocked).length;
-        if (diceToRollCount === 0) {
-            addToLog("Hot Dice! The Emperor provides! Roll all dice again.");
-            resetDiceState();
-        }
-
-        let rollInterval = setInterval(() => {
-            dice.forEach(d => {
-                if (!d.isLocked) d.value = Math.floor(Math.random() * 6) + 1;
-            });
-            renderDice();
-        }, 50);
-
-        setTimeout(() => {
-            clearInterval(rollInterval);
-            
-            const rolledValues = dice.filter(d => !d.isLocked).map(d => d.value);
-            const scoringValues = getScoringValues(rolledValues);
-
-            if (scoringValues.size === 0) {
-                addToLog(`You rolled: ${rolledValues.join(', ')}... A Farkle! That's HERESY!`);
-                renderDice(); 
-                setTimeout(() => endTurn('Heresy'), 1500);
-            } else {
-                 dice.forEach(d => {
-                    if (!d.isLocked && scoringValues.has(d.value)) {
-                        d.isScoring = true;
-                    }
-                 });
-            }
-            updateAllUI();
-        }, 1000);
+        socket.emit('rollDice');
     }
     
     function handleDieClick(id) {
-        const die = dice.find(d => d.id === id);
-        if (!die || !die.isScoring || !isPlayerTurn) return;
-
-        die.isSelected = !die.isSelected;
-        updateAllUI();
+        socket.emit('toggleDieSelection', id);
     }
     
     function handleBankOrContinue(action) {
-        const selectedDice = dice.filter(d => d.isSelected && !d.isLocked);
-        if (selectedDice.length === 0) {
-            addToLog("Must select scoring dice first.");
-            return;
-        }
-
-        const selectedValues = selectedDice.map(d => d.value);
-        const { score, usedDice } = calculateScore(selectedValues);
-
-        if (score === 0 || usedDice.length < selectedValues.length) {
-            addToLog("Invalid selection. Choose a valid scoring combination.");
-            return;
-        }
-        
-        turnScore += score;
-
-        selectedDice.forEach(die => {
-            die.isLocked = true;
-            die.isSelected = false;
-        });
-
         if (action === 'Bank') {
-            endTurn('Bank');
+            socket.emit('bankScore');
         } else {
-            resetDiceState(false);
-            updateAllUI(); 
-            setTimeout(handleRoll, 200);
-        }
-    }
-    
-    async function endTurn(outcome) {
-        const currentPlayer = players[currentPlayerIndex];
-        let finalTurnScore = 0;
-        
-        dom.loadingIndicator.style.display = 'block';
-
-        if (outcome === 'Bank') {
-            finalTurnScore = turnScore;
-
-            if (!currentPlayer.isOnBoard && finalTurnScore < MIN_SCORE_TO_GET_ON_BOARD) {
-                addToLog(`${currentPlayer.name} failed to meet the minimum glory of ${MIN_SCORE_TO_GET_ON_BOARD}. Their tithe is rejected.`);
-                finalTurnScore = 0;
-            } else {
-                currentPlayer.score += finalTurnScore;
-                currentPlayer.isOnBoard = true;
-                addToLog(`${currentPlayer.name} secures ${finalTurnScore} glory! New total: ${currentPlayer.score}.`);
-
-                if (currentPlayer.score >= WINNING_SCORE) {
-                    dom.loadingIndicator.style.display = 'none';
-                    showGameOver(currentPlayer);
-                    return;
-                }
-            }
-        } else {
-             addToLog(`${currentPlayer.name} has committed HERESY! All glory lost for this turn.`);
-        }
-        
-        const report = await getActionReport(finalTurnScore, outcome);
-        addToLog(report, 'ai');
-        dom.loadingIndicator.style.display = 'none';
-
-        turnScore = 0;
-        resetDiceState();
-        currentPlayerIndex = (currentPlayerIndex + 1) % players.length;
-        updateAllUI();
-
-        if (players[currentPlayerIndex].id === 1) {
-            gameState = 'AITurn';
-            updateControls();
-            setTimeout(aiTurn, 1500);
+            socket.emit('continueTurn');
         }
     }
     
@@ -500,11 +390,21 @@ function initializeGame() {
         updateScores();
         updateControls();
         updateActivePlayerUI();
+
+        if (gameState === 'Finished') {
+            const winner = players.find(p => p.score >= WINNING_SCORE);
+            if (winner) {
+                dom.winnerMessage.textContent = `${winner.name} has achieved ULTIMATE VICTORY!`;
+                dom.gameOverScreen.style.display = 'flex';
+            }
+        } else {
+            dom.gameOverScreen.style.display = 'none';
+        }
     }
 
     // --- Event Listeners ---
     dom.startGameBtn.addEventListener('click', startGame);
-    dom.restartBtn.addEventListener('click', initializeGame);
+    dom.restartBtn.addEventListener('click', startGame);
     dom.rollBtn.addEventListener('click', handleRoll);
     dom.bankBtn.addEventListener('click', () => handleBankOrContinue('Bank'));
     dom.continueBtn.addEventListener('click', () => handleBankOrContinue('Continue'));
