@@ -10,8 +10,6 @@ const io = socketIo(server);
 
 const PORT = process.env.PORT || 3000;
 
-let gameState = {};
-
 
 // Tell Express to serve the static files (HTML, CSS, client-side JS) from the 'public' directory
 app.use(express.static('public'));
@@ -25,7 +23,7 @@ io.on('connection', (socket) => {
     console.log('Received startGame request. Initializing game...');
 
     // Create the initial game state (this is the "source of truth")
-    gameState = {
+    const initialGameState = {
       players: [
           { id: 0, name: 'Player Commander', score: 0, isOnBoard: false },
           { id: 1, name: 'AI Heretek', score: 0, isOnBoard: false },
@@ -38,7 +36,7 @@ io.on('connection', (socket) => {
     };
 
     // Broadcast the brand new game state to EVERYONE connected
-    io.emit('gameStateUpdate', gameState);
+    io.emit('gameStateUpdate', initialGameState);
   });
   // --- END OF NEW LISTENER ---
 
