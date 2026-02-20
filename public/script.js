@@ -224,7 +224,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function addToLog(text, source = 'game') {
         const li = document.createElement('li');
         const timestamp = new Date().toLocaleTimeString();
-        li.innerHTML = `<span>[${timestamp}]</span> ${text}`;
+
+        const timestampSpan = document.createElement('span');
+        timestampSpan.textContent = `[${timestamp}]`;
+        li.appendChild(timestampSpan);
+
+        li.appendChild(document.createTextNode(` ${text}`));
         
         if (source === 'ai') {
             li.className = 'source-ai';
